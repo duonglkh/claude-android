@@ -1,0 +1,53 @@
+{
+  "name": "@duonglkh/claude-android",
+  "version": "0.1.0",
+  "description": "MCP server + Claude Code skills toolkit for Android development workflows.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "claude-android-mcp": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --target node20 --clean --shims",
+    "dev": "tsup src/index.ts --format esm --target node20 --watch --shims",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.6.0"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "claude-code",
+    "android",
+    "gradle",
+    "agp"
+  ],
+  "author": "Hung Duong <hidev@duonglkh.dev>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/duonglkh/claude-android.git"
+  },
+  "bugs": {
+    "url": "https://github.com/duonglkh/claude-android/issues"
+  },
+  "homepage": "https://github.com/duonglkh/claude-android#readme",
+  "engines": {
+    "node": ">=20"
+  }
+}
