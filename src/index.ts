@@ -23,6 +23,14 @@ import {
   readManifest,
   readManifestInputSchema,
 } from "./tools/read-manifest.js";
+import {
+  readProguardRules,
+  readProguardRulesInputSchema,
+} from "./tools/read-proguard-rules.js";
+import {
+  readStringCatalog,
+  readStringCatalogInputSchema,
+} from "./tools/read-string-catalog.js";
 
 const VERSION = "0.1.0";
 
@@ -58,6 +66,28 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         "Pass `manifestPath` = absolute path to the AndroidManifest.xml file.",
       inputSchema: readManifestInputSchema,
     },
+    {
+      name: "read_proguard_rules",
+      description:
+        "Parse a ProGuard/R8 rules file into structured sections: each section pairs the rule(s) with the " +
+        "comment immediately above them (if any), since that comment is often the only record of WHY a rule " +
+        "exists. Does not judge which rules are redundant — that's a job for reasoning over the output, not " +
+        "this tool. Never edit the file; this tool only reads it. " +
+        "Pass `filePath` = absolute path to the .pro file (e.g. /path/to/project/app/proguard-rules.pro).",
+      inputSchema: readProguardRulesInputSchema,
+    },
+    {
+      name: "read_string_catalog",
+      description:
+        "Read a module's values/strings.xml plus every values-<locale>/strings.xml next to it, and report per-locale " +
+        "missing/extra keys (string, plurals, string-array). Skips non-locale resource qualifiers (values-sw600dp, " +
+        "values-v31, values-night, ...) rather than miscounting them as locales. translatable=\"false\" keys are " +
+        "excluded from the missing-key check. Flags locale directories using a modern ISO code where Android's " +
+        "qualifier resolution still expects the historical one (values-id should be values-in, values-he should " +
+        "be values-iw, values-yi should be values-ji) in `warnings`. " +
+        "Pass `modulePath` = absolute path to the module directory (e.g. /path/to/project/feature/rooms).",
+      inputSchema: readStringCatalogInputSchema,
+    },
   ],
 }));
 
@@ -83,6 +113,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "read_manifest": {
         const result = await readManifest(
           args as { manifestPath: string },
+        );
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+      case "read_proguard_rules": {
+        const result = await readProguardRules(args as { filePath: string });
+        return {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        };
+      }
+      case "read_string_catalog": {
+        const result = await readStringCatalog(
+          args as { modulePath: string },
         );
         return {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],

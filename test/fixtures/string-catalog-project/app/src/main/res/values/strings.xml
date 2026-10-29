@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">SampleApp</string>
+    <string name="hello">Hello</string>
+    <string name="goodbye">Goodbye</string>
+    <plurals name="item_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <string-array name="tabs">
+        <item>Home</item>
+        <item>Settings</item>
+    </string-array>
+</resources>

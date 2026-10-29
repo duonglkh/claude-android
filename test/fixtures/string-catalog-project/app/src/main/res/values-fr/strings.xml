@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SampleApp</string>
+    <string name="hello">Bonjour</string>
+    <string name="goodbye">Au revoir</string>
+    <plurals name="item_count">
+        <item quantity="one">%d élément</item>
+        <item quantity="other">%d éléments</item>
+    </plurals>
+    <string-array name="tabs">
+        <item>Accueil</item>
+        <item>Réglages</item>
+    </string-array>
+    <string name="old_unused_key">Leftover from a removed feature</string>
+</resources>
