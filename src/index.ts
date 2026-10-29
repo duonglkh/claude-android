@@ -43,7 +43,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "read_gradle",
       description:
-        "Read a module's build.gradle.kts and return parsed structure: plugins, android { } block, dependencies block. " +
+        "Read a module's build.gradle.kts and return parsed structure: plugins, android { } block (including " +
+        "productFlavors/buildTypes names), dependencies block. If compileSdk/minSdk/targetSdk aren't declared in " +
+        "the module's own file (common with build-logic convention plugins), falls back to scanning build-logic/ " +
+        "and flags it in `warnings` — treat those three fields as a heuristic, not a Gradle-evaluated value, when " +
+        "`warnings` is non-empty. " +
         "Pass `modulePath` = absolute path to the module directory (e.g. /path/to/project/app).",
       inputSchema: readGradleInputSchema,
     },

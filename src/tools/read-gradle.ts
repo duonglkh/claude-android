@@ -1,5 +1,5 @@
 import { promises as fs } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export const readGradleInputSchema = {
   type: "object",
@@ -24,7 +24,10 @@ export interface GradleModule {
   versionCode: string | null;
   versionName: string | null;
   composeEnabled: boolean;
+  productFlavors: string[];
+  buildTypes: string[];
   dependencies: GradleDependency[];
+  warnings: string[];
   raw: { length: number };
 }
 
@@ -60,12 +63,12 @@ export async function readGradle({
     : null;
 
   const namespace = androidBlock ? matchAssignment(androidBlock, "namespace") : null;
-  const compileSdk = androidBlock ? matchAssignment(androidBlock, "compileSdk") : null;
+  let compileSdk = androidBlock ? matchAssignment(androidBlock, "compileSdk") : null;
 
-  const minSdk = defaultConfigBlock
+  let minSdk = defaultConfigBlock
     ? matchAssignment(defaultConfigBlock, "minSdk")
     : null;
-  const targetSdk = defaultConfigBlock
+  let targetSdk = defaultConfigBlock
     ? matchAssignment(defaultConfigBlock, "targetSdk")
     : null;
   const applicationId = defaultConfigBlock
@@ -78,9 +81,51 @@ export async function readGradle({
     ? matchAssignment(defaultConfigBlock, "versionName")
     : null;
 
-  const composeEnabled = buildFeaturesBlock
-    ? /compose\s*=\s*true/.test(buildFeaturesBlock)
-    : false;
+  // Projects with a `build-logic` convention-plugin setup (common in multi-module
+  // Kotlin DSL projects) often don't declare compileSdk/minSdk/targetSdk in the
+  // module's own build.gradle.kts — they live in the convention plugin instead.
+  // Fall back to scanning build-logic/**/*.kt for them, and say so in `warnings`
+  // since this is a heuristic (a module could apply a *different* convention
+  // plugin than the one we happened to find values in).
+  const warnings: string[] = [];
+  if (compileSdk === null || minSdk === null || targetSdk === null) {
+    const fallback = await resolveSdkFromBuildLogic(modulePath);
+    if (fallback) {
+      if (compileSdk === null && fallback.compileSdk !== null) {
+        compileSdk = fallback.compileSdk;
+        warnings.push(
+          `compileSdk not found in ${buildFile} — resolved from build-logic convention plugin (heuristic, not Gradle-evaluated).`,
+        );
+      }
+      if (minSdk === null && fallback.minSdk !== null) {
+        minSdk = fallback.minSdk;
+        warnings.push(
+          `minSdk not found in ${buildFile} — resolved from build-logic convention plugin (heuristic, not Gradle-evaluated).`,
+        );
+      }
+      if (targetSdk === null && fallback.targetSdk !== null) {
+        targetSdk = fallback.targetSdk;
+        warnings.push(
+          `targetSdk not found in ${buildFile} — resolved from build-logic convention plugin (heuristic, not Gradle-evaluated).`,
+        );
+      }
+    }
+  }
+
+  const composeEnabled =
+    (buildFeaturesBlock ? /compose\s*=\s*true/.test(buildFeaturesBlock) : false) ||
+    plugins.some((p) => /compose/i.test(p));
+
+  const buildTypesBlock = androidBlock
+    ? extractBlock(androidBlock, "buildTypes")
+    : null;
+  const productFlavorsBlock = androidBlock
+    ? extractBlock(androidBlock, "productFlavors")
+    : null;
+  const buildTypes = buildTypesBlock ? extractNamedBlocks(buildTypesBlock) : [];
+  const productFlavors = productFlavorsBlock
+    ? extractNamedBlocks(productFlavorsBlock)
+    : [];
 
   // Dependencies
   const dependencies = extractDependencies(src);
@@ -97,7 +142,10 @@ export async function readGradle({
     versionCode,
     versionName,
     composeEnabled,
+    productFlavors,
+    buildTypes,
     dependencies,
+    warnings,
     raw: { length: src.length },
   };
 }
@@ -150,6 +198,102 @@ function extractDependencies(src: string): GradleDependency[] {
     }
   }
   return out;
+}
+
+/**
+ * Extract the names of top-level entries in a `buildTypes { }` / `productFlavors { }`
+ * block, e.g. `create("staging") { ... }` → "staging", `release { ... }` → "release".
+ */
+function extractNamedBlocks(block: string): string[] {
+  const names = new Set<string>();
+  for (const m of block.matchAll(/\b(?:create|getByName)\s*\(\s*["']([^"']+)["']\s*\)/g)) {
+    names.add(m[1]);
+  }
+  for (const m of block.matchAll(/^\s*([a-zA-Z_][\w]*)\s*\{/gm)) {
+    if (m[1] !== "create" && m[1] !== "getByName") names.add(m[1]);
+  }
+  return [...names];
+}
+
+/**
+ * Convention-plugin fallback: scan `build-logic/**\/*.kt` for `compileSdk = N`,
+ * `minSdk = N`, `targetSdk = N`. Returns null if no project root / build-logic
+ * directory could be found. This is a heuristic — it does not know which
+ * convention plugin the module actually applies.
+ */
+async function resolveSdkFromBuildLogic(modulePath: string): Promise<{
+  compileSdk: string | null;
+  minSdk: string | null;
+  targetSdk: string | null;
+} | null> {
+  const projectRoot = await findProjectRoot(modulePath);
+  if (!projectRoot) return null;
+
+  const buildLogicDir = join(projectRoot, "build-logic");
+  if (!(await exists(buildLogicDir))) return null;
+
+  const ktFiles = await findFilesRecursive(buildLogicDir, (name) =>
+    name.endsWith(".kt"),
+  );
+  if (ktFiles.length === 0) return null;
+
+  let combined = "";
+  for (const f of ktFiles) {
+    combined += "\n" + (await fs.readFile(f, "utf8"));
+  }
+
+  return {
+    compileSdk: matchOne(combined, /\bcompileSdk\s*=\s*(\d+)/),
+    minSdk: matchOne(combined, /\bminSdk\s*=\s*(\d+)/),
+    targetSdk: matchOne(combined, /\btargetSdk\s*=\s*(\d+)/),
+  };
+}
+
+/** Walk upward from `startDir` looking for settings.gradle(.kts). */
+async function findProjectRoot(startDir: string): Promise<string | null> {
+  let dir = startDir;
+  for (let i = 0; i < 8; i++) {
+    if (
+      (await exists(join(dir, "settings.gradle.kts"))) ||
+      (await exists(join(dir, "settings.gradle")))
+    ) {
+      return dir;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+
+const SKIP_DIRS = new Set(["build", ".gradle", ".git", "node_modules"]);
+
+/** Recursively collect files matching `matches`, skipping build/vcs output dirs. */
+async function findFilesRecursive(
+  dir: string,
+  matches: (name: string) => boolean,
+): Promise<string[]> {
+  const out: string[] = [];
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      out.push(...(await findFilesRecursive(join(dir, entry.name), matches)));
+    } else if (entry.isFile() && matches(entry.name)) {
+      out.push(join(dir, entry.name));
+    }
+  }
+  return out;
+}
+
+function matchOne(text: string, re: RegExp): string | null {
+  const m = text.match(re);
+  return m ? m[1].trim() : null;
 }
 
 /** Extract content of `name { ... }` block. Handles nested braces. */

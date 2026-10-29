@@ -1,0 +1,8 @@
+[versions]
+agp = "8.13.2"
+kotlin = "2.2.0"
+compose-bom = "2024.12.01"
+
+[plugins]
+hidev-android-app = { id = "hidev.android.application", version = "unspecified" }
+hidev-android-compose = { id = "hidev.android.compose", version = "unspecified" }

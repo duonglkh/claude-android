@@ -48,7 +48,7 @@ export async function readManifest({
   const packageAttr = attr(src.match(/<manifest\b[^>]*>/)?.[0] ?? "", "package");
 
   const permissions: ManifestPermission[] = Array.from(
-    src.matchAll(/<uses-permission\b[^/>]*\/?>/g),
+    src.matchAll(/<uses-permission\b[^>]*>/g),
     (m) => m[0],
   ).map((tag) => ({
     name: attr(tag, "android:name") ?? "",
@@ -67,10 +67,7 @@ export async function readManifest({
     : usesCleartextTrafficRaw === "true";
 
   // Activities
-  const activityBlocks = Array.from(
-    src.matchAll(/<activity\b[^>]*>([\s\S]*?)<\/activity>|<activity\b[^/>]*\/>/g),
-    (m) => m[0],
-  );
+  const activityBlocks = extractTagBlocks(src, "activity");
   const activities: ManifestActivity[] = activityBlocks.map((block) => {
     const openTag = block.match(/<activity\b[^>]*>/)?.[0] ?? block;
     const name = attr(openTag, "android:name") ?? "";
@@ -107,6 +104,53 @@ export async function readManifest({
     receivers,
     providers,
   };
+}
+
+/**
+ * Find every `<tagName ...>` element in `src` and return its full text — either
+ * the self-closing tag itself, or the tag through its matching `</tagName>`.
+ *
+ * A plain `[^/>]*` character class (the previous approach) misses self-closing
+ * tags whose attribute VALUES contain a `/` — e.g. `android:theme="@style/Foo"`
+ * — because it treats that `/` as the end of the tag. This walks the opening
+ * tag char-by-char, skipping over quoted attribute values, so a `/` inside a
+ * quoted string is never mistaken for the tag terminator.
+ */
+function extractTagBlocks(src: string, tagName: string): string[] {
+  const blocks: string[] = [];
+  const openRe = new RegExp(`<${tagName}\\b`, "g");
+  const closeTag = `</${tagName}>`;
+  let m: RegExpExecArray | null;
+  while ((m = openRe.exec(src))) {
+    const start = m.index;
+    let i = start;
+    let inQuote: string | null = null;
+    while (i < src.length) {
+      const c = src[i];
+      if (inQuote) {
+        if (c === inQuote) inQuote = null;
+      } else if (c === '"' || c === "'") {
+        inQuote = c;
+      } else if (c === ">") {
+        break;
+      }
+      i++;
+    }
+    if (i >= src.length) break; // malformed tag, stop scanning
+
+    const tagEnd = i; // index of '>'
+    const selfClosing = src[tagEnd - 1] === "/";
+    let blockEnd: number;
+    if (selfClosing) {
+      blockEnd = tagEnd + 1;
+    } else {
+      const closeIdx = src.indexOf(closeTag, tagEnd);
+      blockEnd = closeIdx === -1 ? tagEnd + 1 : closeIdx + closeTag.length;
+    }
+    blocks.push(src.slice(start, blockEnd));
+    openRe.lastIndex = blockEnd;
+  }
+  return blocks;
 }
 
 function attr(tag: string, name: string): string | null {

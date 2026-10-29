@@ -15,8 +15,9 @@ grep files line by line.
 
 `claude-android` is an **MCP server** that exposes a small set of read-only tools (Gradle,
 Manifest, ProGuard) so Claude can answer "what's my AGP version, what plugins, what
-permissions" in milliseconds — and a **skills library** (`agp-upgrade`, `r8-audit`,
-`string-sync`, …) that orchestrates those tools to deliver complete workflows.
+permissions" in milliseconds — and a **skills library** that orchestrates those tools to
+deliver complete workflows. Today that's `agp-upgrade`; `r8-audit` and `string-sync` are
+planned (see [v0.1 scope](#v01-scope) below for what's actually shipped vs. planned).
 
 ```
 ┌──────────────────┐    stdio     ┌─────────────────────┐    fs    ┌──────────────┐
@@ -147,7 +148,15 @@ Input:
 ```
 
 Output includes: `plugins`, `namespace`, `compileSdk`, `minSdk`, `targetSdk`,
-`applicationId`, `versionCode`, `versionName`, `composeEnabled`, `dependencies`.
+`applicationId`, `versionCode`, `versionName`, `composeEnabled`, `productFlavors`,
+`buildTypes`, `dependencies`, `warnings`.
+
+**Convention-plugin fallback:** if `compileSdk`/`minSdk`/`targetSdk` aren't declared in the
+module's own `build.gradle.kts` (common once a project uses `build-logic` convention
+plugins), the tool scans `build-logic/**/*.kt` for them instead and lists that in
+`warnings`. Treat those three fields as a heuristic — not a Gradle-evaluated value — whenever
+`warnings` is non-empty; a module could apply a different convention plugin than the one the
+fallback happened to read.
 
 ### `read_manifest`
 
@@ -173,8 +182,29 @@ See [issues](https://github.com/duonglkh/claude-android/issues) for current work
 ## Status
 
 **v0.1 preview** — tools are functional but parsers are regex-based, not full AST. They handle
-modern Kotlin DSL Gradle projects well; legacy Groovy `build.gradle` may parse poorly. Open an
-issue with a sample if you hit it.
+modern Kotlin DSL Gradle projects well, including `build-logic` convention-plugin setups
+(`read_gradle` falls back to scanning `build-logic/` for `compileSdk`/`minSdk`/`targetSdk` when
+a module doesn't declare them itself, and flags it in `warnings`); legacy Groovy
+`build.gradle` may parse poorly. Open an issue with a sample if you hit it.
+
+**Why regex and not `./gradlew :app:properties` / an AGP-aware task?** Measured on a real
+10-module Kotlin DSL + convention-plugin project: a cold Gradle daemon start adds ~9s, a warm
+one ~1.5s — and the stock `properties` task doesn't even expose `compileSdk`/`minSdk`/
+`targetSdk` (those live on the AGP DSL extension, not as plain Gradle project properties), so
+getting them from Gradle itself would need a custom init-script task, not just a flag. That
+also means invoking Gradle requires the project to fully configure — which can fail on things
+unrelated to what you're asking for (e.g. a missing credential env var referenced by
+`settings.gradle.kts`). For v0.1, regex-with-heuristic-fallback (and an honest `warnings`
+array when it's guessing) stays the only mode. A `--resolve` flag that shells out to Gradle
+for ground truth, with the custom task that implies, is a reasonable v0.2+ feature — not
+something to half-build now.
+
+## Testing
+
+```bash
+npm test          # vitest; fixtures under test/fixtures/ (convention-plugin + legacy project shapes)
+npm run typecheck
+```
 
 ## Contributing
 
